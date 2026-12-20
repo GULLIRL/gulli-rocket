@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GULLI ROCKET</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#172b48,#07111f 70%);color:#fff;font-family:Arial,sans-serif;text-align:center}h1{margin:14px 0 4px;letter-spacing:3px;color:#ff9e38;text-shadow:0 0 18px #ff6b20}p{margin:4px 10px 12px;color:#c9d7e8}#wrap{width:min(96vw,1000px);margin:auto}canvas{width:100%;height:auto;border:3px solid #6c91b8;border-radius:14px;background:#176b45;box-shadow:0 12px 40px #0009;touch-action:none}#hud{display:flex;justify-content:space-between;align-items:center;margin:8px 4px;font-weight:bold;font-size:clamp(16px,3vw,24px)}#msg{color:#ffd27b;font-size:14px;min-height:20px}.controls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:10px auto 20px}.controls span{background:#1b304a;border:1px solid #47688b;padding:8px 12px;border-radius:9px;font-size:13px}button{background:#ff922e;color:#172033;border:0;border-radius:10px;padding:10px 18px;font-weight:bold;font-size:15px;cursor:pointer}
+</style></head><body><div id="wrap"><h1>🚀 GULLI ROCKET</h1><p>¡El primero en marcar 3 goles gana! Rocket League en versión 2D.</p>
+<div id="hud"><span>🔵 GULLI <b id="score">0 - 0</b> 🔴 CPU</span><span id="rank">RANGO: BRONCE I</span></div>
+<canvas id="game" width="960" height="600"></canvas><div id="msg">Pulsa JUGAR para empezar.</div>
+<div class="controls"><button id="start">JUGAR / REINICIAR</button><span>WASD o flechas: conducir</span><span>ESPACIO: turbo 🚀</span><span>En móvil: arrastra el coche</span></div></div>
+<script>
+const c=document.getElementById('game'),g=c.getContext('2d'),scoreEl=document.getElementById('score'),timeEl=document.getElementById('rank'),msg=document.getElementById('msg');
+let keys={},running=false,score=0,opp=0,time=90,last=0,acc=0,boost=100;
+let rankWins=Number(localStorage.getItem('gulliRankWins')||0),rankAwarded=false,stuckFor=0;
+const ranks=['BRONCE','PLATA','ORO','PLATINO','DIAMANTE','CAMPEÓN','GRAN CAMPEÓN','SSL'];
+function rankName(){let tier=Math.min(7,Math.floor(rankWins/3)),division=rankWins>=21?''+'':(['I','II','III'][rankWins%3]);return ranks[tier]+(rankWins>=21?'':(' '+division))}
+function difficulty(){return 1+Math.min(1.8,rankWins*0.09)}
+function updateRank(){timeEl.textContent='RANGO: '+rankName()+' · CPU x'+difficulty().toFixed(1)}
+const car={x:245,y:300,a:0,v:0,r:23},cpu={x:710,y:300,a:Math.PI,v:0,r:23},ball={x:480,y:300,vx:0,vy:0,r:16};
+let touch=null;
+onkeydown=e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space')e.preventDefault()};
+onkeyup=e=>keys[e.key.toLowerCase()]=false;
+c.addEventListener('pointerdown',e=>{const r=c.getBoundingClientRect();touch={x:(e.clientX-r.left)*960/r.width,y:(e.clientY-r.top)*600/r.height};c.setPointerCapture(e.pointerId)});
+c.addEventListener('pointermove',e=>{if(touch){const r=c.getBoundingClientRect();touch={x:(e.clientX-r.left)*960/r.width,y:(e.clientY-r.top)*600/r.height}}});
+c.addEventListener('pointerup',()=>touch=null);
+function resetKick(){stuckFor=0;car.x=175;car.y=300;car.a=0;car.v=0;cpu.x=710;cpu.y=300;cpu.a=Math.PI;cpu.v=0;ball.x=480;ball.y=300;ball.vx=(Math.random()-.5)*3;ball.vy=(Math.random()-.5)*3;boost=100}
+function start(){score=opp=0;time=0;rankAwarded=false;running=true;resetKick();msg.textContent='¡A por la victoria!';updateHud();updateRank()}
+document.getElementById('start').onclick=start;
+function updateHud(){scoreEl.textContent=score+' - '+opp;updateRank()}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function moveCar(o,player,dt){
+ if(player){
+  let steer=(keys.a||keys.arrowleft?-1:0)+(keys.d||keys.arrowright?1:0);
+  let accel=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);
+  if(touch){let target=Math.atan2(touch.y-o.y,touch.x-o.x);let diff=Math.atan2(Math.sin(target-o.a),Math.cos(target-o.a));steer=clamp(diff*2,-1,1);accel=1}
+  o.a+=steer*2.7*dt*(Math.abs(o.v)>.2?Math.sign(o.v):1);
+  let turbo=keys[' ']&&boost>0;if(turbo){accel=1.5;boost=Math.max(0,boost-35*dt)}else boost=Math.min(100,boost+13*dt);
+  o.v+=accel*(turbo?520:300)*dt;
+ }else{
+  let target=Math.atan2(ball.y-o.y,ball.x-o.x),d=Math.atan2(Math.sin(target-o.a),Math.cos(target-o.a));
+  let level=difficulty();o.a+=clamp(d,-(1.8+level*.55)*dt,(1.8+level*.55)*dt);o.v+=(170+level*65)*dt;
+ }
+ o.v*=Math.pow(.985,dt*60);o.v=clamp(o.v,-180,player?turboMax():Math.min(390,190+difficulty()*75));
+ o.x+=Math.cos(o.a)*o.v*dt;o.y+=Math.sin(o.a)*o.v*dt;
+ o.x=clamp(o.x,145,815);o.y=clamp(o.y,115,485);
+}
+function turboMax(){return 430}
+function collide(o){
+ let dx=ball.x-o.x,dy=ball.y-o.y,d=Math.hypot(dx,dy),min=o.r+ball.r;
+ if(d<min){if(d===0)d=1;let nx=dx/d,ny=dy/d;ball.x=o.x+nx*(min+1);ball.y=o.y+ny*(min+1);let power=Math.max(180,Math.abs(o.v)*1.25);ball.vx+=nx*power+Math.cos(o.a)*Math.abs(o.v)*.55;ball.vy+=ny*power+Math.sin(o.a)*Math.abs(o.v)*.55}
+}
+function physics(dt){
+ moveCar(car,true,dt);moveCar(cpu,false,dt);collide(car);collide(cpu);
+ ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;ball.vx*=Math.pow(.992,dt*60);ball.vy*=Math.pow(.992,dt*60);
+ // Anti-stuck: free the ball if it stays trapped in a corner or pinned by the CPU.
+ const ballSpeed=Math.hypot(ball.vx,ball.vy);
+ const inCorner=(ball.x<205||ball.x>755)&&(ball.y<175||ball.y>425);
+ const pinnedByCpu=ballSpeed<24&&Math.hypot(ball.x-cpu.x,ball.y-cpu.y)<58;
+ if((inCorner&&ballSpeed<38)||pinnedByCpu)stuckFor+=dt;else stuckFor=0;
+ if(stuckFor>1.35){
+   const dx=480-ball.x,dy=300-ball.y,len=Math.max(1,Math.hypot(dx,dy));
+   ball.vx=dx/len*245;ball.vy=dy/len*245;ball.x+=dx/len*24;ball.y+=dy/len*24;stuckFor=0;
+ }
+ if(ball.y<105||ball.y>495){ball.y=clamp(ball.y,105,495);ball.vy*=-.82}
+ // Goal mouths at the centre of each end.
+ if(ball.x<120&&Math.abs(ball.y-300)<80){opp++;resetKick();updateHud();if(opp>=3){running=false;msg.textContent='La CPU gana 3-'+score+' · Mantienes '+rankName()+' · ¡Revancha!'}else msg.textContent='¡La CPU ha marcado!'}
+ else if(ball.x>840&&Math.abs(ball.y-300)<80){score++;resetKick();updateHud();if(score>=3){running=false;if(!rankAwarded){rankAwarded=true;rankWins++;localStorage.setItem('gulliRankWins',String(rankWins));updateRank()}msg.textContent='🏆 ¡GULLI GANA 3-'+opp+'! ¡SUBES A '+rankName()+'!'}else msg.textContent='¡¡GOOOOOOL DE GULLI!!'}
+ else if(ball.x<120||ball.x>840){ball.x=clamp(ball.x,120,840);ball.vx*=-.85}
+}
+function field(){
+ g.fillStyle='#176b45';g.fillRect(0,0,960,600);
+ for(let i=0;i<8;i++){g.fillStyle=i%2?'#ffffff08':'#00000008';g.fillRect(i*120,0,120,600)}
+ g.strokeStyle='#d9f4e4';g.lineWidth=4;g.strokeRect(120,100,720,400);g.beginPath();g.moveTo(480,100);g.lineTo(480,500);g.stroke();g.beginPath();g.arc(480,300,70,0,Math.PI*2);g.stroke();
+ g.strokeRect(120,220,75,160);g.strokeRect(765,220,75,160);
+ g.fillStyle='#ff5a4f';g.fillRect(80,220,40,160);g.fillStyle='#4aa6ff';g.fillRect(840,220,40,160);
+ g.fillStyle='#ffffff';g.beginPath();g.arc(480,300,5,0,Math.PI*2);g.fill();
+}
+function drawCar(o,color,label){
+ g.save();g.translate(o.x,o.y);g.rotate(o.a);
+ g.fillStyle='#07111f';g.fillRect(-17,-22,13,8);g.fillRect(8,-22,13,8);g.fillRect(-17,14,13,8);g.fillRect(8,14,13,8);
+ g.fillStyle=color;g.beginPath();g.moveTo(26,0);g.lineTo(13,-17);g.lineTo(-16,-15);g.lineTo(-22,-8);g.lineTo(-22,8);g.lineTo(-16,15);g.lineTo(13,17);g.closePath();g.fill();
+ g.fillStyle='#bceaff';g.fillRect(-7,-10,14,20);g.fillStyle='#fff';g.fillRect(11,-5,7,10);g.restore();
+ g.fillStyle='#fff';g.font='bold 14px Arial';g.textAlign='center';g.fillText(label,o.x,o.y-31);
+}
+function draw(){
+ field();drawCar(car,'#238bff','GULLI');drawCar(cpu,'#f04444','CPU');
+ g.shadowColor='#fff';g.shadowBlur=14;g.fillStyle='#fff';g.beginPath();g.arc(ball.x,ball.y,ball.r,0,Math.PI*2);g.fill();g.shadowBlur=0;
+ g.strokeStyle='#26384b';g.lineWidth=3;g.beginPath();g.arc(ball.x,ball.y,ball.r-5,0,Math.PI*2);g.stroke();
+ // boost meter
+ g.fillStyle='#0a1a2a';g.fillRect(20,15,160,14);g.fillStyle='#ffb52e';g.fillRect(20,15,160*boost/100,14);g.strokeStyle='#fff';g.strokeRect(20,15,160,14);g.fillStyle='#fff';g.font='12px Arial';g.textAlign='left';g.fillText('BOOST',20,43);
+}
+function loop(ts){let dt=Math.min(.033,(ts-last)/1000||0);last=ts;if(running){acc+=dt;physics(dt);updateHud()}draw();requestAnimationFrame(loop)}
+resetKick();updateRank();draw();requestAnimationFrame(loop);
+</script></body></html>
